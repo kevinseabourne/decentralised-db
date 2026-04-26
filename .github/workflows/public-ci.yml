@@ -1,0 +1,40 @@
+name: Public CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-public-export:
+    name: Validate public export
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6.4.0
+        with:
+          node-version: '22'
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate public export policy
+        run: pnpm run ci:open-source-export
+
+      - name: Typecheck launch surface
+        run: pnpm run typecheck:launch
+
+      - name: Run sensitive contract tests
+        run: pnpm run test:sensitive
+
+      - name: Pack SDK dry run
+        run: pnpm run pack:sdk

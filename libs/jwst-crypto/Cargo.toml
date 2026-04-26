@@ -1,0 +1,12 @@
+[package]
+name = "jwst-crypto"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ring = { workspace = true }
+aes = "0.8.4"
+rand = "0.8.5"
+zeroize = "1.8.1"
+tokio = { workspace = true, features = ["rt"] }
+anyhow = "1.0"

@@ -1,0 +1,17 @@
+{
+  "name": "@decentralised-db/cloudflare-workers",
+  "private": true,
+  "type": "module",
+  "description": "Pinned Cloudflare Worker tooling for production deploy, rollback, and D1 operations.",
+  "scripts": {
+    "deploy": "wrangler deploy --config wrangler.production.toml",
+    "deploy:production": "wrangler deploy --config wrangler.production.toml",
+    "deploy:platform": "wrangler deploy --config wrangler.toml",
+    "deploy:personal": "wrangler deploy --config wrangler.toml --env personal",
+    "versions:list": "wrangler versions list --config wrangler.production.toml --name decentralizeddb-api",
+    "rollback": "wrangler rollback --config wrangler.production.toml --name decentralizeddb-api"
+  },
+  "devDependencies": {
+    "wrangler": "4.81.1"
+  }
+}

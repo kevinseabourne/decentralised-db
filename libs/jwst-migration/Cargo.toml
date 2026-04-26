@@ -1,0 +1,34 @@
+[package]
+name = "jwst-migration"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Privacy mode migration system for DecentralisedDB"
+repository = "https://gitlab.com/decentral-labs-group/decentralised-db"
+
+[dependencies]
+jwst-core = { path = "../jwst-core" }
+jwst-storage = { path = "../jwst-storage" }
+jwst-logger = { path = "../jwst-logger" }
+
+# Async runtime
+tokio = { version = "1.35", features = ["full"] }
+async-trait = { workspace = true }
+futures = { workspace = true }
+
+# Serialization
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+# Time and date
+chrono = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+
+# Utilities
+uuid = { version = "1.6", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tokio-test = "0.4"

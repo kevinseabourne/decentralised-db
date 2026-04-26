@@ -1,0 +1,34 @@
+{
+  "name": "ultra-core",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "bin": {
+    "ultra-core": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "inspect-context": "pnpm run build && node dist/cli.js inspect-context",
+    "inspect-state": "pnpm run build && node dist/cli.js inspect-state",
+    "append-event": "pnpm run build && node dist/cli.js append-event",
+    "team-models": "pnpm run build && node dist/cli.js team-models",
+    "set-model": "pnpm run build && node dist/cli.js set-model",
+    "clear-model": "pnpm run build && node dist/cli.js clear-model",
+    "registry": "pnpm run build && node dist/cli.js registry",
+    "select-workflow": "pnpm run build && node dist/cli.js select-workflow",
+    "route": "pnpm run build && node dist/cli.js route",
+    "inspect-routing": "pnpm run build && node dist/cli.js inspect-routing",
+    "start-run": "pnpm run build && node dist/cli.js start-run",
+    "inspect-run": "pnpm run build && node dist/cli.js inspect-run",
+    "advance-run": "pnpm run build && node dist/cli.js advance-run",
+    "complete-step": "pnpm run build && node dist/cli.js complete-step",
+    "block-step": "pnpm run build && node dist/cli.js block-step",
+    "set-step-status": "pnpm run build && node dist/cli.js set-step-status"
+  },
+  "devDependencies": {
+    "typescript": "^5.2.2",
+    "vitest": "^4.1.3"
+  }
+}

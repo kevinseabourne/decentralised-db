@@ -1,0 +1,141 @@
+{
+	"name": "decentralised-db",
+	"version": "0.7.0",
+	"description": "Offline-first, P2P database with zero-knowledge encryption",
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./cloud": {
+			"types": "./dist/cloud-client.d.ts",
+			"import": "./dist/cloud-client.js",
+			"default": "./dist/cloud-client.js"
+		},
+		"./auth/cloud-auth": {
+			"types": "./dist/auth/cloud-auth.d.ts",
+			"import": "./dist/auth/cloud-auth.js",
+			"default": "./dist/auth/cloud-auth.js"
+		},
+		"./auth/expo-auth-session": {
+			"types": "./dist/auth/expo-auth-session.d.ts",
+			"import": "./dist/auth/expo-auth-session.js",
+			"default": "./dist/auth/expo-auth-session.js"
+		},
+		"./expo": {
+			"types": "./dist/expo/index.d.ts",
+			"import": "./dist/expo/index.js",
+			"default": "./dist/expo/index.js"
+		},
+		"./desktop": {
+			"types": "./dist/desktop/index.d.ts",
+			"import": "./dist/desktop/index.js",
+			"default": "./dist/desktop/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"keywords": [
+		"database",
+		"p2p",
+		"crdt",
+		"offline-first",
+		"encryption",
+		"web3"
+	],
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/kevinseabourne/decentralised-db.git"
+	},
+	"homepage": "https://github.com/kevinseabourne/decentralised-db#readme",
+	"bugs": {
+		"url": "https://github.com/kevinseabourne/decentralised-db/issues"
+	},
+	"license": "MIT",
+	"author": "Decentral Labs",
+	"packageManager": "pnpm@10.5.2",
+	"scripts": {
+		"dev": "turbo --filter @toeverything/decentralisedDB dev",
+		"build": "turbo --filter @toeverything/decentralisedDB build",
+		"build:sdk": "rm -rf dist && pnpm exec vite build --config vite.sdk.config.ts && pnpm exec tsc -p tsconfig.package.json",
+		"pack:sdk": "pnpm run build:sdk && npm pack --dry-run",
+		"test:signaling": "pnpm exec vitest run --testTimeout=10000 client-sdk/src/account-manager.test.ts client-sdk/src/auth/auth-manager.test.ts client-sdk/src/cloud-client.test.ts client-sdk/src/auth/expo-auth-session.test.ts client-sdk/src/desktop/index.test.ts client-sdk/src/expo/index.test.ts client-sdk/src/index.recovery.test.ts client-sdk/src/index.encryption.test.ts client-sdk/src/local/database.test.ts client-sdk/src/native/sqlite-runtime.test.ts client-sdk/src/runtime-backed-database.test.ts client-sdk/src/sync/cloud-sync.test.ts client-sdk/src/sync/realtime.test.ts cloudflare-workers/src/index.test.ts cloudflare-workers/src/handlers/sdk-auth.test.ts cloudflare-workers/src/handlers/sdk-runtime.test.ts src/api/document-api.test.ts src/api/unified-api.test.ts src/database/enhanced-database.test.ts src/integrity/crdt.test.ts src/p2p/signaling-auth.test.ts src/p2p/signaling-server.test.ts src/services/multi-cdn-media-service.test.ts src/services/p2p-sync-service.test.ts src/services/sync-bridge.test.ts src/services/vectorize-service.test.ts src/storage/sqlite-wasm-vfs.test.ts",
+		"test:sensitive": "pnpm exec vitest run --config vitest.sensitive.config.ts",
+		"test:sensitive:coverage": "pnpm exec vitest run --config vitest.sensitive.coverage.config.ts --coverage",
+		"ci:cloudflare-migrations": "node scripts/ci/validate-cloudflare-migrations.mjs",
+		"ci:open-source-export": "node scripts/ci/validate-open-source-export.mjs",
+		"typecheck:launch": "pnpm exec tsc --noEmit -p tsconfig.launch.json",
+		"typecheck:signaling": "pnpm exec tsc --noEmit -p tsconfig.signaling.json",
+		"typecheck:ultra-core": "pnpm --dir ultra-core run typecheck",
+		"test:ultra-core": "pnpm --dir ultra-core run test",
+		"test": "pnpm run test:ultra-core && pnpm run test:signaling && cargo test --workspace --lib --bins",
+		"test:verbose": "cargo test --workspace --verbose",
+		"lint": "pnpm run typecheck:signaling && cargo clippy --workspace -- -D warnings",
+		"lint:fix": "cargo clippy --fix --workspace --allow-dirty",
+		"fmt": "cargo fmt",
+		"fmt:check": "cargo fmt -- --check",
+		"ops:open-source:export": "node scripts/ci/validate-open-source-export.mjs --generate"
+	},
+	"pnpm": {
+		"peerDependencyRules": {
+			"ignoreMissing": [
+				"react",
+				"react-dom",
+				"rollup",
+				"vite"
+			]
+		},
+		"overrides": {
+			"axios": "^1.15.0",
+			"follow-redirects": "^1.16.0",
+			"has": "npm:@nolyfill/has@latest",
+			"lodash": "^4.18.1"
+		}
+	},
+	"dependencies": {
+		"@noble/ciphers": "^2.2.0",
+		"@noble/ed25519": "^3.0.0",
+		"@noble/hashes": "^2.2.0",
+		"@sqlite.org/sqlite-wasm": "^3.50.4-build1",
+		"bip39": "^3.1.0",
+		"comlink": "^4.4.2",
+		"dotenv": "^17.2.2",
+		"lru-cache": "^11.2.1",
+		"nanoid": "^5.1.6",
+		"prettier": "^3.0.3",
+		"react": "^18.2.0",
+		"react-dom": "^18.2.0",
+		"sql.js-httpvfs": "^0.8.12"
+	},
+	"devDependencies": {
+		"@playwright/test": "^1.55.1",
+		"@testing-library/react": "^16.3.0",
+		"@types/node": "^20.19.39",
+		"@types/react": "^18.1.21",
+		"@types/react-dom": "^18.2.7",
+		"@types/ws": "^8.18.1",
+		"@vitejs/plugin-react-swc": "^4.3.0",
+		"@vitest/coverage-v8": "^4.1.3",
+		"@vitest/ui": "^4.1.3",
+		"benchmark": "^2.1.4",
+		"fake-indexeddb": "^6.2.2",
+		"rollup-plugin-typescript2": "^0.35.0",
+		"rollup-plugin-visualizer": "^7.0.1",
+		"terser": "^5.19.4",
+		"turbo": "^1.10.13",
+		"typescript": "^5.2.2",
+		"vite": "^8.0.7",
+		"vite-plugin-html": "^3.2.0",
+		"vite-plugin-singlefile": "^2.3.2",
+		"vitest": "^4.1.3",
+		"ws": "^8.18.3"
+	}
+}

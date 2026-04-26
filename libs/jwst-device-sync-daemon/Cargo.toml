@@ -1,0 +1,65 @@
+[package]
+name = "jwst-device-sync-daemon"
+version = "0.1.0"
+edition = "2021"
+authors = ["DecentralisedDB Contributors"]
+description = "Device-level sync daemon for instant cross-app synchronization"
+license = "AGPL-3.0-only"
+
+[lib]
+name = "jwst_device_sync_daemon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "device-sync-daemon"
+path = "src/main.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Web framework
+axum = { version = "0.7", features = ["ws", "macros"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["trace", "cors"] }
+
+# WebSocket
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Crypto (rustCrypto)
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+ring = "0.17"
+zeroize = "1.7"
+base64 = "0.21"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Error handling
+thiserror = "1.0"
+anyhow = "1.0"
+
+# Time
+chrono = "0.4"
+
+# Collections
+dashmap = "5.5"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+# Unix domain sockets
+tokio = { version = "1", features = ["net"] }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.8"
+uuid = { version = "1.6", features = ["v4"] }
+reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }

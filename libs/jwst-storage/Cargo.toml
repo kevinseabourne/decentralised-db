@@ -1,0 +1,69 @@
+[package]
+name = "jwst-storage"
+version = "0.1.0"
+edition = "2021"
+authors = ["DarkSky <darksky2048@gmail.com>"]
+license = "AGPL-3.0-only"
+
+[features]
+default = ["sqlite", "search"]
+bucket = ["dotenvy", "opendal"]
+image = ["dep:image"]
+mysql = ["sea-orm/sqlx-mysql"]
+postgres = ["sea-orm/sqlx-postgres"]
+sqlite = ["sea-orm/sqlx-sqlite"]
+search = ["tantivy", "jieba-rs"]
+
+[dependencies]
+sqlx = { workspace = true }
+sea-orm = { workspace = true }
+borsh = "1.0.0"
+whoami = "1.5.0"
+sea-orm-migration = { version = "1.1.0", default-features = false }
+tokio-util = { version = "0.7.8", features = ["io"] }
+url = "2.4.0"
+governor = "0.6"
+path-ext = "0.1"
+sha2 = "0.10"
+crc32fast = "1.4"  # CRC32 checksums for data integrity
+uuid = { version = "1.6", features = ["v4", "serde"] }
+
+# ======== bucket dependencies =======
+opendal = { version = "0.39.0", default-features = false, features = [
+  "services-s3",
+], optional = true }
+dotenvy = { version = "0.15.7", optional = true }
+
+# ======= image dependencies ======
+image = { version = "0.24.9", features = ["webp"], optional = true }
+
+# ======= search dependencies ======
+tantivy = { version = "0.26", optional = true }
+jieba-rs = { version = "0.8", optional = true }
+# lindera = { version = "0.33", features = ["ipadic"], optional = true } # Disabled due to download issues
+serde = { workspace = true }
+serde_json = { workspace = true }
+once_cell = "1.20"
+
+# ======= workspace dependencies =======
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+futures = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["fs", "macros", "sync"] }
+
+jwst-core = { workspace = true }
+jwst-codec = { workspace = true }
+jwst-logger = { workspace = true }
+jwst-crypto = { workspace = true }
+jwst-storage-migration = { path = "./src/migration" }
+
+[dev-dependencies]
+rand = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "concurrency_benchmark"
+harness = false

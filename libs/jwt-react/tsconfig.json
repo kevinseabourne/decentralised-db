@@ -1,0 +1,15 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"baseUrl": ".",
+		"paths": {
+			"@toeverything/jwt": ["../jwt/lib/index.ts"],
+			"@toeverything/jwt/*": ["../jwt/lib/*"]
+		},
+		"outDir": "./dist/",
+		"noEmit": false
+	},
+	"include": ["./lib"],
+	"exclude": [],
+	"references": []
+}

@@ -1,0 +1,31 @@
+[package]
+name = "jwst-jni"
+version = "0.2.5"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+android_logger = "0.13.3"
+jni-sys = "0.3.0"
+log = { package = "tracing", version = "0.1.40" }
+rifgen = "0.1.61"
+
+# ======= workspace dependencies =======
+futures = { workspace = true }
+nanoid = { workspace = true }
+tokio = { workspace = true }
+
+jwst-codec = { workspace = true }
+jwst-core = { workspace = true }
+jwst-rpc = { workspace = true }
+jwst-storage = { workspace = true, features = ["sqlite"] }
+
+[build-dependencies]
+flapigen = "0.6.0"
+rifgen = "0.1.61"
+
+[lib]
+name = "jwst"
+crate-type = ["cdylib"]
+doc = false

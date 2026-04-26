@@ -1,0 +1,212 @@
+use crate::{
+    client::DataStaxClient,
+    error::{CloudError, CloudResult},
+    models::{DataExport, PrivacySettings, PublicContent},
+};
+use jwst_auth::IdentityId;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use tracing::{info, warn};
+
+/// Controls privacy settings and data flow between local and cloud
+pub struct PrivacyController {
+    client: Arc<DataStaxClient>,
+    settings_cache: Arc<RwLock<std::collections::HashMap<IdentityId, PrivacySettings>>>,
+}
+
+impl PrivacyController {
+    pub fn new(client: Arc<DataStaxClient>) -> Self {
+        Self {
+            client,
+            settings_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
+        }
+    }
+
+    /// Check if user has given consent for cloud operations
+    pub async fn has_consent(&self, user_id: &IdentityId) -> CloudResult<bool> {
+        let settings = self.get_settings(user_id).await?;
+        Ok(settings.enable_cloud_sync)
+    }
+
+    /// Get user's privacy settings
+    pub async fn get_settings(&self, user_id: &IdentityId) -> CloudResult<PrivacySettings> {
+        // Check cache first
+        {
+            let cache = self.settings_cache.read().await;
+            if let Some(settings) = cache.get(user_id) {
+                return Ok(settings.clone());
+            }
+        }
+
+        // Load from database
+        let ks = &self.client.config.astra.keyspace;
+        let result = self
+            .client
+            .session
+            .query(
+                format!("SELECT settings FROM {}.privacy_settings WHERE user_id = ?;", ks),
+                (user_id.to_string(),),
+            )
+            .await?;
+
+        if let Some(rows) = result.rows {
+            if let Some(row) = rows.into_iter().next() {
+                if let Some(settings_json) = row.columns[0].as_ref().and_then(|v| v.as_text()) {
+                    let settings: PrivacySettings = serde_json::from_str(settings_json)?;
+
+                    // Update cache
+                    let mut cache = self.settings_cache.write().await;
+                    cache.insert(user_id.clone(), settings.clone());
+
+                    return Ok(settings);
+                }
+            }
+        }
+
+        // Return default if not found
+        Ok(PrivacySettings::default())
+    }
+
+    /// Update user's privacy settings
+    pub async fn update_settings(&self, user_id: &IdentityId, settings: PrivacySettings) -> CloudResult<()> {
+        // Check for privacy violations
+        if settings.auto_publish && !settings.enable_cloud_sync {
+            return Err(CloudError::PrivacyError(
+                "Cannot enable auto-publish without cloud sync consent".to_string(),
+            ));
+        }
+
+        let settings_json = serde_json::to_string(&settings)?;
+        let ks = &self.client.config.astra.keyspace;
+
+        self.client
+            .session
+            .query(
+                format!("INSERT INTO {}.privacy_settings (user_id, settings) VALUES (?, ?);", ks),
+                (user_id.to_string(), settings_json),
+            )
+            .await?;
+
+        // Update cache
+        let mut cache = self.settings_cache.write().await;
+        cache.insert(user_id.clone(), settings);
+
+        info!("Updated privacy settings for user: {}", user_id);
+        Ok(())
+    }
+
+    /// Publish content to cloud if user has consent
+    pub async fn publish_if_allowed(
+        &self,
+        user_id: &IdentityId,
+        content: PublicContent,
+    ) -> CloudResult<Option<String>> {
+        let settings = self.get_settings(user_id).await?;
+
+        if !settings.enable_cloud_sync {
+            warn!("User {} has not given consent for cloud sync", user_id);
+            return Ok(None);
+        }
+
+        // Check specific content type permissions
+        match &content {
+            PublicContent::Article(_) if !settings.share_analysis => {
+                return Ok(None);
+            }
+            PublicContent::Comment(_) if !settings.allow_comments => {
+                return Ok(None);
+            }
+            _ => {}
+        }
+
+        // Publish to cloud
+        let content_id = self.publish_content(user_id, content).await?;
+        Ok(Some(content_id))
+    }
+
+    /// Actually publish content to cloud
+    async fn publish_content(&self, user_id: &IdentityId, content: PublicContent) -> CloudResult<String> {
+        match content {
+            PublicContent::Article(article) => {
+                let ks = &self.client.config.astra.keyspace;
+                self.client
+                    .session
+                    .query(
+                        format!(
+                            "INSERT INTO {}.articles (user_id, article_id, title, body, tags, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?);",
+                            ks
+                        ),
+                        (
+                            user_id.to_string(),
+                            article.article_id,
+                            article.title,
+                            article.body,
+                            article.tags,
+                            article.created_at.timestamp_millis(),
+                            article.updated_at.timestamp_millis(),
+                        ),
+                    )
+                    .await?;
+                Ok(article.article_id.to_string())
+            }
+            PublicContent::Comment(comment) => {
+                let ks = &self.client.config.astra.keyspace;
+                self.client
+                    .session
+                    .query(
+                        format!(
+                            "INSERT INTO {}.comments (article_id, comment_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?);",
+                            ks
+                        ),
+                        (
+                            comment.article_id,
+                            comment.comment_id,
+                            user_id.to_string(),
+                            comment.body,
+                            comment.created_at.timestamp_millis(),
+                        ),
+                    )
+                    .await?;
+                Ok(comment.comment_id.to_string())
+            }
+            _ => Ok(uuid::Uuid::new_v4().to_string()),
+        }
+    }
+
+    /// Delete all user's cloud data
+    pub async fn delete_all_cloud_data(&self, user_id: &IdentityId) -> CloudResult<()> {
+        info!("Deleting all cloud data for user: {}", user_id);
+
+        // Delete from all tables
+        self.client.delete_all_user_data(&user_id.to_string()).await?;
+
+        // Clear privacy settings
+        let ks = &self.client.config.astra.keyspace;
+        self.client
+            .session
+            .query(
+                format!("DELETE FROM {}.privacy_settings WHERE user_id = ?;", ks),
+                (user_id.to_string(),),
+            )
+            .await?;
+
+        // Clear cache
+        let mut cache = self.settings_cache.write().await;
+        cache.remove(user_id);
+
+        info!("Successfully deleted all cloud data for user: {}", user_id);
+        Ok(())
+    }
+
+    /// Export all user's cloud data
+    pub async fn export_user_data(&self, _user_id: &IdentityId) -> CloudResult<DataExport> {
+        // This is a simplified implementation
+        // In production, you'd paginate and handle large datasets
+        Ok(DataExport {
+            articles: vec![],
+            comments: vec![],
+            reactions: vec![],
+            videos: vec![],
+        })
+    }
+}

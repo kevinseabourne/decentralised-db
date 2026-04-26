@@ -1,0 +1,52 @@
+[package]
+name = "jwst-core"
+version = "0.1.0"
+authors = ["DarkSky <darksky2048@gmail.com>"]
+edition = "2021"
+license = "AGPL-3.0-only"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+jwst-crypto = { workspace = true }
+base64 = "0.21.4"
+tracing = { version = "0.1", features = ["log"] }
+tantivy = { workspace = true }
+
+# ======= workspace dependencies =======
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }  # Enable serde for DateTime
+futures = { workspace = true }
+futures-util = "0.3.30"
+nanoid = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+metrics = "0.20"
+
+wasm-bindgen = "0.2.88"
+
+ring = { workspace = true }
+tokio = { version = "1.40.0", features = ["full"] }
+
+jwst-codec = { workspace = true }
+
+# Identity & Authentication (Phase 1: User Identity Layer)
+argon2 = "0.5"       # Key derivation from passphrase
+bip39 = "2.0"        # Recovery phrase generation
+bs58 = "0.5"         # Base58 encoding for user IDs
+zeroize = "1.8"      # Secure memory cleanup
+rand = { workspace = true }  # Random number generation for recovery phrases
+
+# Phase 2: Deterministic Key Derivation
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }  # Deterministic Ed25519 from seed
+
+# Schema Validation System
+jsonschema = { version = "0.17", default-features = false }  # Local-only JSON Schema validation
+
+[dev-dependencies]
+assert-json-diff = "2.0"
+hex = "0.4"  # For debugging PKCS#8 format
+tokio-test = "0.4"  # For testing async code in sync tests

@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bitcoin Analytics App - Seamless DecentralizedDB Example</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container {
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .status {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+        .online { background: #10b981; color: white; }
+        .offline { background: #ef4444; color: white; }
+        .syncing { background: #f59e0b; color: white; }
+        
+        .form-group {
+            margin: 20px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: #555;
+            font-weight: 500;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e5e7eb;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+        input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-right: 10px;
+            transition: all 0.3s;
+        }
+        button:hover {
+            background: #5a67d8;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .price-card {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .price {
+            font-size: 24px;
+            font-weight: bold;
+            color: #10b981;
+        }
+        .sync-status {
+            font-size: 11px;
+            color: #6b7280;
+            margin-top: 5px;
+        }
+        
+        #app {
+            display: none;
+        }
+        #app.logged-in {
+            display: block;
+        }
+        #auth.logged-in {
+            display: none;
+        }
+        
+        .info-box {
+            background: #eff6ff;
+            border-left: 4px solid #3b82f6;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+        .info-box h3 {
+            margin-top: 0;
+            color: #1e40af;
+        }
+        
+        .log {
+            background: #1f2937;
+            color: #10b981;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 20px;
+        }
+        .log-entry {
+            margin: 5px 0;
+            opacity: 0;
+            animation: fadeIn 0.3s forwards;
+        }
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>
+            Bitcoin Analytics App
+            <span id="status" class="status offline">Offline</span>
+        </h1>
+        
+        <div class="info-box">
+            <h3>🔐 Challenge-signature auth only</h3>
+            <p>This demo uses passphrase-based identity creation and unlock. Email/password cloud login is disabled because it is no longer part of the supported SDK surface. Cloud sync happens automatically after unlock, and no bearer token is stored in browser storage.</p>
+        </div>
+
+        <!-- Authentication Section -->
+        <div id="auth">
+            <h2>Get Started</h2>
+            
+            <div class="form-group">
+                <label for="passphrase">Passphrase</label>
+                <input type="password" id="passphrase" placeholder="correct horse battery staple">
+            </div>
+            
+            <button onclick="createIdentity()">Create Identity</button>
+            <button onclick="unlockIdentity()">Unlock Identity</button>
+        </div>
+
+        <!-- Main App (Hidden until logged in) -->
+        <div id="app">
+            <h2>Welcome, <span id="userIdentity"></span>!</h2>
+            
+            <div class="form-group">
+                <label>Add Bitcoin Price Alert</label>
+                <input type="number" id="priceInput" placeholder="Enter price (e.g., 68500)">
+                <button onclick="addPrice()" style="margin-top: 10px">Add Price</button>
+            </div>
+
+            <h3>Your Price Alerts</h3>
+            <div id="prices"></div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="log" id="log">
+            <div class="log-entry">→ Welcome to DecentralizedDB Demo</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { DecentralizedDB } from './dist/index.js';
+
+        const db = new DecentralizedDB({
+            cloudSync: true,
+            cloudEndpoint: 'https://api.decentralised-db.com',
+        });
+
+        let activeIdentity = null;
+
+        window.db = db;
+
+        async function init() {
+            await db.connect();
+            updateStatus(navigator.onLine ? 'online' : 'offline');
+
+            window.addEventListener('online', () => {
+                updateStatus('syncing');
+                addLog('Back online - cloud sync resumes automatically');
+                setTimeout(() => updateStatus('online'), 1000);
+            });
+
+            window.addEventListener('offline', () => {
+                updateStatus('offline');
+                addLog('Offline - working locally');
+            });
+
+            addLog('DecentralizedDB initialized');
+            addLog('Challenge/signature auth is handled by the SDK after unlock.');
+        }
+
+        window.createIdentity = async function() {
+            const passphrase = document.getElementById('passphrase').value.trim();
+
+            if (!passphrase) {
+                alert('Please enter a passphrase');
+                return;
+            }
+
+            if (passphrase.length < 12) {
+                alert('Passphrase must be at least 12 characters');
+                return;
+            }
+
+            try {
+                const identity = await db.createIdentity(passphrase);
+                activeIdentity = identity;
+                showApp(identity.id);
+                addLog('✓ Identity created. Save the recovery phrase offline.');
+                addLog('✓ Cloud sync will use challenge/signature auth automatically.');
+                await loadPrices();
+            } catch (error) {
+                alert('Identity creation failed: ' + error.message);
+            }
+        };
+
+        window.unlockIdentity = async function() {
+            const passphrase = document.getElementById('passphrase').value.trim();
+
+            if (!passphrase) {
+                alert('Please enter a passphrase');
+                return;
+            }
+
+            try {
+                const session = await db.loadIdentity(passphrase);
+                activeIdentity = session;
+                showApp(session.userId);
+                addLog('✓ Identity unlocked.');
+                addLog('✓ No bearer token is persisted by this demo.');
+                await loadPrices();
+            } catch (error) {
+                alert('Unlock failed: ' + error.message);
+            }
+        };
+
+        window.addPrice = async function() {
+            const price = document.getElementById('priceInput').value;
+
+            if (!activeIdentity) {
+                alert('Create or unlock an identity first');
+                return;
+            }
+
+            if (!price) return;
+
+            try {
+                await db.create('prices', {
+                    price: parseFloat(price),
+                    currency: 'USD',
+                    timestamp: Date.now(),
+                });
+
+                document.getElementById('priceInput').value = '';
+                await loadPrices();
+            } catch (error) {
+                alert('Save failed: ' + error.message);
+            }
+        };
+
+        function showApp(identityLabel) {
+            document.getElementById('userIdentity').textContent = identityLabel;
+            document.getElementById('app').classList.add('logged-in');
+            document.getElementById('auth').classList.add('logged-in');
+        }
+
+        async function loadPrices() {
+            const prices = await db.find('prices');
+            const pricesDiv = document.getElementById('prices');
+            pricesDiv.replaceChildren();
+            prices.forEach(displayPrice);
+        }
+
+        function displayPrice(doc) {
+            const pricesDiv = document.getElementById('prices');
+            const priceCard = document.createElement('div');
+            priceCard.className = 'price-card';
+
+            const left = document.createElement('div');
+            const price = document.createElement('div');
+            price.className = 'price';
+            price.textContent = `$${Number(doc.data.price).toLocaleString()}`;
+
+            const syncStatus = document.createElement('div');
+            syncStatus.className = 'sync-status';
+            syncStatus.textContent = '✓ Stored locally and eligible for cloud sync';
+
+            left.append(price, syncStatus);
+
+            const timestamp = document.createElement('div');
+            timestamp.textContent = new Date(doc.data.timestamp).toLocaleTimeString();
+
+            priceCard.append(left, timestamp);
+            pricesDiv.appendChild(priceCard);
+        }
+
+        function updateStatus(status) {
+            const statusEl = document.getElementById('status');
+            statusEl.className = `status ${status}`;
+            statusEl.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        }
+
+        function addLog(message) {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.textContent = `→ ${new Date().toLocaleTimeString()}: ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        init().catch(error => {
+            addLog(`Initialization failed: ${error.message}`);
+            alert('Initialization failed: ' + error.message);
+        });
+    </script>
+</body>
+</html>

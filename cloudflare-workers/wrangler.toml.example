@@ -1,0 +1,119 @@
+name = "decentralised-db-reference-api"
+main = "src/index.js"
+compatibility_date = "2024-09-14"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# Public reference config only.
+# Replace all placeholder IDs/names with resources from your own Cloudflare account.
+account_id = "00000000000000000000000000000000"
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "00000000000000000000000000000000"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "00000000000000000000000000000000"
+
+[[kv_namespaces]]
+binding = "METADATA"
+id = "00000000000000000000000000000000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "decentralised-db-reference"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "STORAGE"
+bucket_name = "decentralised-db-reference-storage"
+
+# Optional: configure a custom domain in your own Cloudflare zone.
+# [[routes]]
+# pattern = "api.example.com"
+# zone_name = "example.com"
+# custom_domain = true
+
+[[ratelimits]]
+name = "SDK_AUTH_IP_RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 90
+  period = 60
+
+[[ratelimits]]
+name = "SDK_AUTH_IDENTITY_RATE_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "SDK_MEDIA_UPLOAD_RATE_LIMITER"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 12
+  period = 60
+
+[[ratelimits]]
+name = "SDK_DOCUMENT_WRITE_RATE_LIMITER"
+namespace_id = "1004"
+
+  [ratelimits.simple]
+  limit = 240
+  period = 60
+
+[[ratelimits]]
+name = "SDK_DOCUMENT_READ_RATE_LIMITER"
+namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 600
+  period = 60
+
+[[ratelimits]]
+name = "SDK_AI_CHAT_RATE_LIMITER"
+namespace_id = "1006"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[ratelimits]]
+name = "SDK_REALTIME_ROOM_RATE_LIMITER"
+namespace_id = "1007"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[durable_objects.bindings]]
+name = "SYNC_ROOM"
+class_name = "SyncRoom"
+script_name = "decentralised-db-reference-api"
+
+[[durable_objects.bindings]]
+name = "AI_WORKING_MEMORY"
+class_name = "AIWorkingMemory"
+script_name = "decentralised-db-reference-api"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AIWorkingMemory"]
+
+[vars]
+ENVIRONMENT = "development"
+CORS_ALLOWED_ORIGINS = "http://localhost:3000"
+SDK_MEDIA_REQUIRE_AUTH_READS = "true"
+SDK_MAX_DOCUMENT_BYTES = "1048576"
+AI_CHAT_PROVIDER = "disabled"
+AI_WORKING_MEMORY_ENABLED = "false"
+EMAIL_NOTIFICATIONS_FROM = "notifications@example.com"

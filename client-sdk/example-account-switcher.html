@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Account Switcher Demo</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .header {
+      text-align: center;
+      color: white;
+      margin-bottom: 40px;
+    }
+    .header h1 { font-size: 36px; margin-bottom: 10px; }
+    .header p { opacity: 0.9; font-size: 16px; }
+    
+    .accounts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 20px;
+      margin-bottom: 30px;
+    }
+    
+    .account-card {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      cursor: pointer;
+      transition: all 0.3s ease;
+      position: relative;
+    }
+    .account-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+    }
+    .account-card.current {
+      border: 3px solid #667eea;
+    }
+    
+    .account-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+    .account-name {
+      font-size: 24px;
+      font-weight: 600;
+      color: #2d3748;
+    }
+    .account-badge {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #f7fafc;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .account-badge.current { background: #667eea; color: white; }
+    
+    .account-info {
+      color: #718096;
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+    .account-info div { margin-bottom: 4px; }
+    
+    .account-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    .account-actions button {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-login {
+      background: #667eea;
+      color: white;
+    }
+    .btn-login:hover { background: #5568d3; }
+    .btn-delete {
+      background: #fed7d7;
+      color: #c53030;
+    }
+    .btn-delete:hover { background: #fc8181; }
+    
+    .add-account {
+      background: rgba(255,255,255,0.2);
+      border: 3px dashed rgba(255,255,255,0.5);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: white;
+      font-size: 18px;
+      font-weight: 500;
+    }
+    .add-account:hover {
+      background: rgba(255,255,255,0.3);
+      border-color: rgba(255,255,255,0.8);
+    }
+    
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.7);
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .modal.show { display: flex; }
+    .modal-content {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      max-width: 500px;
+      width: 90%;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    .modal-header {
+      font-size: 24px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      color: #2d3748;
+    }
+    .modal-body {
+      color: #4a5568;
+      line-height: 1.6;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 24px;
+    }
+    .modal-actions button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #667eea;
+      color: white;
+    }
+    .btn-danger {
+      background: #f56565;
+      color: white;
+    }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+    
+    .input-group {
+      margin-bottom: 16px;
+    }
+    .input-group label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 500;
+      color: #2d3748;
+    }
+    .input-group input {
+      width: 100%;
+      padding: 12px;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    .input-group input:focus {
+      outline: none;
+      border-color: #667eea;
+    }
+    
+    .risk-warning {
+      padding: 16px;
+      border-radius: 8px;
+      margin: 16px 0;
+      line-height: 1.6;
+      white-space: pre-line;
+    }
+    .risk-warning.critical {
+      background: #fff5f5;
+      border: 2px solid #fc8181;
+      color: #742a2a;
+    }
+    .risk-warning.high {
+      background: #fffaf0;
+      border: 2px solid #f6ad55;
+      color: #744210;
+    }
+    .risk-warning.low {
+      background: #f0fff4;
+      border: 2px solid #68d391;
+      color: #22543d;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🔐 Account Switcher</h1>
+      <p>Manage multiple accounts with explicit passphrase-based account switching</p>
+    </div>
+
+    <div id="accounts-grid" class="accounts-grid">
+      <!-- Accounts will be rendered here -->
+    </div>
+
+    <div class="accounts-grid">
+      <div class="account-card add-account" onclick="showAddAccount()">
+        <div style="font-size: 48px;">+</div>
+        <div>Add Account</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Modal -->
+  <div id="login-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">Login to Account</div>
+      <div class="modal-body">
+        <div id="login-account-name" style="font-size: 18px; margin-bottom: 20px;"></div>
+        
+        <div class="input-group">
+          <label>Passphrase:</label>
+          <input type="password" id="login-passphrase" placeholder="Enter your passphrase">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="hideModal('login-modal')">Cancel</button>
+        <button class="btn-primary" onclick="loginWithPassphrase()">Login</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Modal -->
+  <div id="delete-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">Delete Account</div>
+      <div class="modal-body">
+        <div id="delete-risk-warning" class="risk-warning"></div>
+        
+        <div class="input-group" id="confirm-input" style="display: none;">
+          <label>Type DELETE to confirm:</label>
+          <input type="text" id="delete-confirm" placeholder="DELETE">
+        </div>
+
+        <div class="input-group" id="passphrase-confirm" style="display: none;">
+          <label>Enter passphrase to confirm:</label>
+          <input type="password" id="delete-passphrase" placeholder="Your passphrase">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="hideModal('delete-modal')">Cancel</button>
+        <button class="btn-danger" onclick="confirmDelete()">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Account Modal -->
+  <div id="add-account-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">Create New Account</div>
+      <div class="modal-body">
+        <div class="input-group">
+          <label>Passphrase (5-7 words recommended):</label>
+          <input type="password" id="new-passphrase" placeholder="correct horse battery staple">
+        </div>
+        <div class="input-group">
+          <label>Display Name (optional):</label>
+          <input type="text" id="new-display-name" placeholder="Personal Account">
+        </div>
+        <div style="background: #ebf8ff; padding: 12px; border-radius: 8px; margin-top: 12px;">
+          <strong>⚠️ Important:</strong> You'll receive a 24-word recovery phrase. Save it securely!
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="hideModal('add-account-modal')">Cancel</button>
+        <button class="btn-primary" onclick="createAccount()">Create Account</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { DecentralizedDB } from './dist/index.js';
+    import { formatStorageSize, getRiskEmoji } from './src/account-manager.ts';
+
+    const db = new DecentralizedDB();
+    let currentAccountId = null;
+    let selectedAccount = null;
+
+    window.db = db;
+    window.formatStorageSize = formatStorageSize;
+    window.getRiskEmoji = getRiskEmoji;
+
+    // Initialize
+    async function init() {
+      await db.connect();
+      await loadAccounts();
+    }
+
+    // Load and display accounts
+    async function loadAccounts() {
+      const accounts = await db.accounts.listAccounts();
+      const grid = document.getElementById('accounts-grid');
+
+      grid.replaceChildren();
+
+      for (const account of accounts) {
+        const card = document.createElement('div');
+        card.className = `account-card ${account.isCurrent ? 'current' : ''}`;
+        card.addEventListener('click', () => showLogin(account.id));
+
+        const header = document.createElement('div');
+        header.className = 'account-header';
+
+        const name = document.createElement('div');
+        name.className = 'account-name';
+        name.textContent = account.displayName || 'Account';
+
+        const badge = document.createElement('div');
+        badge.className = `account-badge ${account.isCurrent ? 'current' : ''}`;
+        badge.textContent = account.isCurrent ? '✓ Active' : '🔑 Passphrase';
+
+        header.append(name, badge);
+
+        const info = document.createElement('div');
+        info.className = 'account-info';
+
+        const deviceInfo = document.createElement('div');
+        deviceInfo.textContent = `📱 ${account.deviceCount} ${account.deviceCount === 1 ? 'device' : 'devices'}`;
+
+        const storageInfo = document.createElement('div');
+        storageInfo.textContent = `💾 ${formatStorageSize(account.storageSizeBytes)}`;
+
+        const createdInfo = document.createElement('div');
+        createdInfo.textContent = `📅 ${new Date(account.createdAt).toLocaleDateString()}`;
+
+        info.append(deviceInfo, storageInfo, createdInfo);
+
+        const actions = document.createElement('div');
+        actions.className = 'account-actions';
+        actions.addEventListener('click', (event) => event.stopPropagation());
+
+        const loginButton = document.createElement('button');
+        loginButton.className = 'btn-login';
+        loginButton.textContent = '🔑 Login';
+        loginButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          showLogin(account.id);
+        });
+
+        const deleteButton = document.createElement('button');
+        deleteButton.className = 'btn-delete';
+        deleteButton.textContent = '🗑️';
+        deleteButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          showDelete(account.id);
+        });
+
+        actions.append(loginButton, deleteButton);
+        card.append(header, info, actions);
+        grid.appendChild(card);
+      }
+    }
+
+    window.init = init;
+    window.loadAccounts = loadAccounts;
+
+    // Show login modal
+    window.showLogin = async function(accountId) {
+      selectedAccount = accountId;
+      const accounts = await db.accounts.listAccounts();
+      const account = accounts.find(a => a.id === accountId);
+      
+      document.getElementById('login-account-name').textContent = account.displayName || 'Account';
+      document.getElementById('login-passphrase').value = '';
+      
+      showModal('login-modal');
+    };
+
+    // Login with passphrase
+    window.loginWithPassphrase = async function() {
+      const passphrase = document.getElementById('login-passphrase').value;
+      if (!passphrase) {
+        alert('Please enter your passphrase');
+        return;
+      }
+
+      try {
+        await db.accounts.switchToAccount(selectedAccount, passphrase);
+        hideModal('login-modal');
+        await loadAccounts();
+        alert('✅ Logged in!');
+      } catch (error) {
+        alert('❌ ' + error.message);
+      }
+    };
+
+    // Show delete confirmation
+    window.showDelete = async function(accountId) {
+      selectedAccount = accountId;
+      const risk = await db.accounts.getDeletionRisk(accountId);
+      
+      const warningDiv = document.getElementById('delete-risk-warning');
+      warningDiv.className = `risk-warning ${risk.level}`;
+      warningDiv.textContent = risk.warningMessage;
+      
+      // Show confirmation inputs based on risk
+      if (risk.level === 'critical') {
+        document.getElementById('confirm-input').style.display = 'block';
+        document.getElementById('passphrase-confirm').style.display = 'block';
+      } else {
+        document.getElementById('confirm-input').style.display = 'none';
+        document.getElementById('passphrase-confirm').style.display = 'none';
+      }
+      
+      showModal('delete-modal');
+    };
+
+    // Confirm delete
+    window.confirmDelete = async function() {
+      const risk = await db.accounts.getDeletionRisk(selectedAccount);
+      
+      if (risk.level === 'critical') {
+        const confirmText = document.getElementById('delete-confirm').value;
+        if (confirmText !== 'DELETE') {
+          alert('Please type DELETE to confirm');
+          return;
+        }
+        
+        const passphrase = document.getElementById('delete-passphrase').value;
+        if (!passphrase) {
+          alert('Please enter your passphrase');
+          return;
+        }
+      }
+      
+      try {
+        await db.accounts.deleteAccount(selectedAccount);
+        hideModal('delete-modal');
+        await loadAccounts();
+        alert('✅ Account deleted');
+      } catch (error) {
+        alert('❌ ' + error.message);
+      }
+    };
+
+    // Show add account modal
+    window.showAddAccount = function() {
+      document.getElementById('new-passphrase').value = '';
+      document.getElementById('new-display-name').value = '';
+      showModal('add-account-modal');
+    };
+
+    // Create account
+    window.createAccount = async function() {
+      const passphrase = document.getElementById('new-passphrase').value;
+      const displayName = document.getElementById('new-display-name').value;
+      
+      if (!passphrase) {
+        alert('Please enter a passphrase');
+        return;
+      }
+      
+      try {
+        const identity = await db.createIdentity(passphrase);
+        hideModal('add-account-modal');
+        
+        // Show recovery phrase
+        alert(`✅ Account created!\n\n📝 SAVE THIS 24-WORD RECOVERY PHRASE:\n\n${identity.recoveryPhrase}\n\nYou'll need this to recover your account!`);
+        
+        await loadAccounts();
+      } catch (error) {
+        alert('❌ ' + error.message);
+      }
+    };
+
+    // Modal helpers
+    window.showModal = function(id) {
+      document.getElementById(id).classList.add('show');
+    };
+
+    window.hideModal = function(id) {
+      document.getElementById(id).classList.remove('show');
+    };
+
+    // Start app
+    init();
+  </script>
+</body>
+</html>

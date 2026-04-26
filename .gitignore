@@ -1,0 +1,134 @@
+
+# ================================================
+# CRITICAL SECURITY - NEVER COMMIT THESE
+# ================================================
+
+# Environment variables
+.env
+.env.*
+!.env.example
+!.env.template
+.envrc
+
+# Cloud provider files - KEEP PRIVATE
+*bunny*
+*astra*
+*scylla*
+*datastax*
+setup-*.sh
+test-*.sh
+deploy-*.sh
+update-*.sh
+!setup-example.sh
+!test-example.sh
+
+# Personal/Production files
+wrangler.toml
+!wrangler.toml.example
+
+# Legacy split-repo protections from the old public/private model.
+# This repo is now the single private source of truth, so tracked worker
+# source and migrations must remain versioned while local artifacts stay ignored.
+/apps/
+/cloudflare-workers/
+/apps/*
+/cloudflare-workers/*
+!/cloudflare-workers/
+!/cloudflare-workers/src/
+!/cloudflare-workers/src/**
+!/cloudflare-workers/migrations/
+!/cloudflare-workers/migrations/**
+!/cloudflare-workers/package.json
+!/cloudflare-workers/wrangler.toml.example
+
+# Personal/internal documentation (not for git)
+# All personal docs, guides, notes, and scripts go in /local
+/local/
+local/
+# But allow client-sdk source code
+!client-sdk/src/local/
+
+# System files
+.DS_Store
+.tmp-sdk-dist/
+.idea/
+.npmrc
+.turbo
+.vscode/
+*.backup
+*.backup.*
+*.bak
+*.cert
+*.crt
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.db*
+*.env
+*.key
+*.log
+*.old
+*.orig
+*.p12
+*.pem
+*.pfx
+*.sqlite
+*.sqlite3
+*.swo
+*.swp
+*.tsbuildinfo
+**/.idea
+**/.next
+**/.swiftpm
+**/*.xcodeproj
+**/*.xcworkspace
+**/dist
+**/node_modules
+**/out
+**/stats.html
+*~
+*credential*
+*private*
+*secret*
+!docs/enterprise-launch/SECRET_MANAGEMENT_AND_ROTATION.md
+/data/*
+# Backup files
+# Build artifacts
+# Cloudflare secrets
+# Database files
+# Environment variables and secrets
+# IDE and system files
+# Platform specific data
+# Security sensitive files
+# Test data
+build/
+cloudflare-workers/*.sh
+cloudflare-workers/*secret*
+dist/
+env/
+platform-implementation/api/.env*
+platform-implementation/data/
+target
+target/
+temp/
+test-data/
+Thumbs.db
+tmp/
+
+# Local AI/tool state and generated launch evidence
+.claude/
+.mastracode/
+.superset/
+.state/
+**/.state/
+.tmp-*.js
+.tmp-*.json
+artifacts/
+backups/
+coverage/
+ai-*.json
+canary*.json
+enterprise-*.json
+public-launch-readiness.json
+rollback*.json

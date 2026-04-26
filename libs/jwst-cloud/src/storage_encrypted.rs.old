@@ -1,0 +1,657 @@
+use crate::{
+    client::DataStaxClient,
+    config::CloudConfig,
+    encryption::{EncryptedData, EncryptionService, UserKeyManager},
+    error::{CloudError, CloudResult},
+    storage::{GenericContent, GenericInteraction},
+};
+use chrono::Utc;
+use serde_json::Value as JsonValue;
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::RwLock;
+use tracing::{info, instrument};
+use uuid::Uuid;
+
+/// Encrypted cloud storage with per-user encryption
+#[derive(Clone)]
+pub struct EncryptedCloudStorage {
+    client: DataStaxClient,
+    keyspace: String,
+    /// Global encryption service for system data
+    system_encryption: Arc<EncryptionService>,
+    /// Per-user encryption managers
+    user_keys: Arc<RwLock<HashMap<String, Arc<UserKeyManager>>>>,
+}
+
+impl EncryptedCloudStorage {
+    pub async fn new(config: CloudConfig) -> CloudResult<Self> {
+        let keyspace = config.astra.keyspace.clone();
+        let client = DataStaxClient::new(config).await?;
+
+        // Initialize system encryption service
+        let system_encryption = Arc::new(EncryptionService::new()?);
+        
+        // Ensure schema exists with encryption fields
+        client.ensure_schema().await?;
+        Self::ensure_encrypted_schema(&client, &keyspace).await?;
+
+        Ok(Self {
+            client,
+            keyspace,
+            system_encryption,
+            user_keys: Arc::new(RwLock::new(HashMap::new())),
+        })
+    }
+
+    /// Ensure encrypted storage schema exists
+    async fn ensure_encrypted_schema(client: &DataStaxClient, keyspace: &str) -> CloudResult<()> {
+        // Create encrypted content table
+        let query = format!(
+            "CREATE TABLE IF NOT EXISTS {}.encrypted_content (
+                id UUID PRIMARY KEY,
+                user_id TEXT,
+                content_type TEXT,
+                encrypted_title TEXT,  -- Encrypted field
+                encrypted_body TEXT,   -- Encrypted field
+                encrypted_metadata TEXT, -- Encrypted field
+                tags SET<TEXT>,
+                visibility TEXT,
+                created_at TIMESTAMP,
+                updated_at TIMESTAMP,
+                version INT,
+                encryption_key_id TEXT,
+                INDEX ON user_id,
+                INDEX ON content_type
+            )",
+            keyspace
+        );
+        
+        client.session
+            .query(query, &[])
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Create encrypted interactions table
+        let query = format!(
+            "CREATE TABLE IF NOT EXISTS {}.encrypted_interactions (
+                id UUID PRIMARY KEY,
+                user_id TEXT,
+                target_type TEXT,
+                target_id UUID,
+                interaction_type TEXT,
+                encrypted_content TEXT, -- Encrypted field
+                created_at TIMESTAMP,
+                encryption_key_id TEXT,
+                INDEX ON target_id,
+                INDEX ON user_id
+            )",
+            keyspace
+        );
+        
+        client.session
+            .query(query, &[])
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Create user encryption keys table
+        let query = format!(
+            "CREATE TABLE IF NOT EXISTS {}.user_encryption_keys (
+                user_id TEXT PRIMARY KEY,
+                encrypted_key_material TEXT,
+                key_id TEXT,
+                created_at TIMESTAMP,
+                rotated_at TIMESTAMP,
+                algorithm TEXT
+            )",
+            keyspace
+        );
+        
+        client.session
+            .query(query, &[])
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        Ok(())
+    }
+
+    /// Get or create user encryption manager
+    async fn get_user_encryption(&self, user_id: &str) -> CloudResult<Arc<UserKeyManager>> {
+        // Check cache first
+        {
+            let cache = self.user_keys.read().await;
+            if let Some(manager) = cache.get(user_id) {
+                return Ok(Arc::clone(manager));
+            }
+        }
+
+        // Load or create user key
+        let manager = self.load_or_create_user_key(user_id).await?;
+        let manager_arc = Arc::new(manager);
+
+        // Cache it
+        {
+            let mut cache = self.user_keys.write().await;
+            cache.insert(user_id.to_string(), Arc::clone(&manager_arc));
+        }
+
+        Ok(manager_arc)
+    }
+
+    /// Load existing user key or create new one
+    async fn load_or_create_user_key(&self, user_id: &str) -> CloudResult<UserKeyManager> {
+        // Try to load existing key from database
+        let query = format!(
+            "SELECT encrypted_key_material, key_id FROM {}.user_encryption_keys WHERE user_id = ?",
+            self.keyspace
+        );
+
+        let rows = self.client.session
+            .query(query, (user_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?
+            .rows;
+
+        if let Some(rows) = rows {
+            if let Some(row) = rows.into_iter().next() {
+                // Decrypt the stored key material using system encryption
+                let _encrypted_key = row.columns[0]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing key material".to_string()))?;
+                
+                // For now, use a simple derivation from user_id
+                // In production, this would use the user's Web3 signature
+                let user_secret = format!("user-secret-{}", user_id);
+                return UserKeyManager::new(user_id.to_string(), &user_secret);
+            }
+        }
+
+        // Create new user key
+        let user_secret = format!("user-secret-{}", user_id); // In production: derive from Web3 auth
+        let manager = UserKeyManager::new(user_id.to_string(), &user_secret)?;
+        
+        // Store the key info (encrypted)
+        let key_info = format!("key-for-{}", user_id);
+        let encrypted_key = self.system_encryption.encrypt(key_info.as_bytes())?;
+        
+        let query = format!(
+            "INSERT INTO {}.user_encryption_keys (
+                user_id, encrypted_key_material, key_id, created_at, algorithm
+            ) VALUES (?, ?, ?, ?, ?)",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(
+                query,
+                (
+                    user_id,
+                    serde_json::to_string(&encrypted_key)?,
+                    "user-key-v1",
+                    Utc::now().timestamp_millis(),
+                    "AES-256-GCM",
+                ),
+            )
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        Ok(manager)
+    }
+
+    /// Store encrypted content
+    #[instrument(skip(self))]
+    pub async fn store_encrypted_content(&self, content: &GenericContent) -> CloudResult<()> {
+        let user_encryption = self.get_user_encryption(&content.user_id).await?;
+        
+        // Encrypt sensitive fields
+        let encrypted_title = match &content.title {
+            Some(title) => Some(serde_json::to_string(
+                &user_encryption.encrypt_user_data(title.as_bytes())?
+            )?),
+            None => None,
+        };
+        
+        let encrypted_body = serde_json::to_string(
+            &user_encryption.encrypt_user_data(
+                serde_json::to_string(&content.body)?.as_bytes()
+            )?
+        )?;
+        
+        let encrypted_metadata = serde_json::to_string(
+            &user_encryption.encrypt_user_data(
+                serde_json::to_string(&content.metadata)?.as_bytes()
+            )?
+        )?;
+
+        let query = format!(
+            "INSERT INTO {}.encrypted_content (
+                id, user_id, content_type, encrypted_title, encrypted_body, 
+                encrypted_metadata, tags, visibility, created_at, updated_at, 
+                version, encryption_key_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(
+                query,
+                (
+                    content.id,
+                    &content.user_id,
+                    &content.content_type,
+                    &encrypted_title,
+                    &encrypted_body,
+                    &encrypted_metadata,
+                    &content.tags,
+                    &content.visibility,
+                    content.created_at.timestamp_millis(),
+                    content.updated_at.timestamp_millis(),
+                    content.version,
+                    user_encryption.user_id(),
+                ),
+            )
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        info!("Encrypted content stored: {}", content.id);
+        Ok(())
+    }
+
+    /// Get and decrypt content
+    #[instrument(skip(self))]
+    pub async fn get_encrypted_content(&self, id: Uuid, user_id: &str) -> CloudResult<Option<GenericContent>> {
+        let query = format!(
+            "SELECT * FROM {}.encrypted_content WHERE id = ?",
+            self.keyspace
+        );
+
+        let rows = self.client.session
+            .query(query, (id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?
+            .rows;
+
+        if let Some(rows) = rows {
+            if let Some(row) = rows.into_iter().next() {
+                // Get user encryption manager
+                let stored_user_id = row.columns[1]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing user_id".to_string()))?;
+                
+                if stored_user_id != user_id {
+                    return Err(CloudError::Forbidden);
+                }
+
+                let user_encryption = self.get_user_encryption(user_id).await?;
+                
+                // Decrypt fields
+                let title = if let Some(Some(encrypted_title)) = row.columns[3].as_ref().map(|v| v.as_text()) {
+                    let encrypted: EncryptedData = serde_json::from_str(encrypted_title)?;
+                    let decrypted = user_encryption.decrypt_user_data(&encrypted)?;
+                    Some(String::from_utf8(decrypted)
+                        .map_err(|e| CloudError::EncryptionError(format!("Invalid UTF-8: {}", e)))?)
+                } else {
+                    None
+                };
+
+                let encrypted_body = row.columns[4]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing body".to_string()))?;
+                let body_encrypted: EncryptedData = serde_json::from_str(encrypted_body)?;
+                let body_decrypted = user_encryption.decrypt_user_data(&body_encrypted)?;
+                let body: JsonValue = serde_json::from_slice(&body_decrypted)?;
+
+                let encrypted_metadata = row.columns[5]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing metadata".to_string()))?;
+                let metadata_encrypted: EncryptedData = serde_json::from_str(encrypted_metadata)?;
+                let metadata_decrypted = user_encryption.decrypt_user_data(&metadata_encrypted)?;
+                let metadata: JsonValue = serde_json::from_slice(&metadata_decrypted)?;
+
+                return Ok(Some(GenericContent {
+                    id,
+                    user_id: user_id.to_string(),
+                    content_type: row.columns[2]
+                        .as_ref()
+                        .and_then(|v| v.as_text().map(|s| s.to_string()))
+                        .unwrap_or_default(),
+                    title,
+                    body,
+                    metadata,
+                    tags: vec![], // Simplified for now
+                    visibility: row.columns[7]
+                        .as_ref()
+                        .and_then(|v| v.as_text().map(|s| s.to_string()))
+                        .unwrap_or_default(),
+                    created_at: Utc::now(), // Simplified
+                    updated_at: Utc::now(), // Simplified
+                    version: row.columns[10]
+                        .as_ref()
+                        .and_then(|v| v.as_int())
+                        .unwrap_or(1),
+                }));
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Update encrypted content
+    #[instrument(skip(self))]
+    pub async fn update_encrypted_content(&self, content: &GenericContent) -> CloudResult<()> {
+        let user_encryption = self.get_user_encryption(&content.user_id).await?;
+
+        // Encrypt updated fields
+        let encrypted_title = match &content.title {
+            Some(title) => Some(serde_json::to_string(
+                &user_encryption.encrypt_user_data(title.as_bytes())?
+            )?),
+            None => None,
+        };
+
+        let encrypted_body = serde_json::to_string(
+            &user_encryption.encrypt_user_data(
+                serde_json::to_string(&content.body)?.as_bytes()
+            )?
+        )?;
+
+        let encrypted_metadata = serde_json::to_string(
+            &user_encryption.encrypt_user_data(
+                serde_json::to_string(&content.metadata)?.as_bytes()
+            )?
+        )?;
+
+        let query = format!(
+            "UPDATE {}.encrypted_content SET 
+                encrypted_title = ?, encrypted_body = ?, encrypted_metadata = ?, 
+                tags = ?, visibility = ?, updated_at = ?, version = ?
+            WHERE id = ? AND user_id = ?",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(
+                query,
+                (
+                    &encrypted_title,
+                    &encrypted_body,
+                    &encrypted_metadata,
+                    &content.tags,
+                    &content.visibility,
+                    content.updated_at.timestamp_millis(),
+                    content.version,
+                    content.id,
+                    &content.user_id,
+                ),
+            )
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        Ok(())
+    }
+
+    /// Delete encrypted content
+    #[instrument(skip(self))]
+    pub async fn delete_encrypted_content(&self, id: Uuid, user_id: &str) -> CloudResult<()> {
+        // Verify ownership before deletion
+        let query = format!(
+            "SELECT user_id FROM {}.encrypted_content WHERE id = ?",
+            self.keyspace
+        );
+
+        let rows = self.client.session
+            .query(query, (id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?
+            .rows;
+
+        if let Some(rows) = rows {
+            if let Some(row) = rows.into_iter().next() {
+                let stored_user_id = row.columns[0]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing user_id".to_string()))?;
+                
+                if stored_user_id != user_id {
+                    return Err(CloudError::Forbidden);
+                }
+            }
+        }
+
+        let query = format!(
+            "DELETE FROM {}.encrypted_content WHERE id = ?",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(query, (id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        Ok(())
+    }
+
+    /// Store encrypted interaction
+    #[instrument(skip(self))]
+    pub async fn store_encrypted_interaction(&self, interaction: &GenericInteraction) -> CloudResult<()> {
+        let user_encryption = self.get_user_encryption(&interaction.user_id).await?;
+
+        let encrypted_content = serde_json::to_string(
+            &user_encryption.encrypt_user_data(
+                serde_json::to_string(&interaction.content)?.as_bytes()
+            )?
+        )?;
+
+        let query = format!(
+            "INSERT INTO {}.encrypted_interactions (
+                id, user_id, target_type, target_id, interaction_type, 
+                encrypted_content, created_at, encryption_key_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(
+                query,
+                (
+                    interaction.id,
+                    &interaction.user_id,
+                    &interaction.target_type,
+                    interaction.target_id,
+                    &interaction.interaction_type,
+                    &encrypted_content,
+                    interaction.created_at.timestamp_millis(),
+                    user_encryption.user_id(),
+                ),
+            )
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        Ok(())
+    }
+
+    /// Get encrypted interactions for a target
+    #[instrument(skip(self))]
+    pub async fn get_encrypted_interactions(&self, target_id: Uuid, user_id: &str) -> CloudResult<Vec<GenericInteraction>> {
+        let query = format!(
+            "SELECT * FROM {}.encrypted_interactions WHERE target_id = ?",
+            self.keyspace
+        );
+
+        let rows = self.client.session
+            .query(query, (target_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?
+            .rows;
+
+        let mut interactions = Vec::new();
+        if let Some(rows) = rows {
+            for row in rows {
+                let interaction_user_id = row.columns[1]
+                    .as_ref()
+                    .and_then(|v| v.as_text())
+                    .ok_or_else(|| CloudError::Internal("Missing user_id".to_string()))?;
+
+                // Only decrypt if user owns the interaction
+                if interaction_user_id == user_id {
+                    let user_encryption = self.get_user_encryption(user_id).await?;
+                    
+                    let encrypted_content = row.columns[5]
+                        .as_ref()
+                        .and_then(|v| v.as_text())
+                        .ok_or_else(|| CloudError::Internal("Missing content".to_string()))?;
+                    let content_encrypted: EncryptedData = serde_json::from_str(encrypted_content)?;
+                    let content_decrypted = user_encryption.decrypt_user_data(&content_encrypted)?;
+                    let content: JsonValue = serde_json::from_slice(&content_decrypted)?;
+
+                    interactions.push(GenericInteraction {
+                        id: row.columns[0].as_ref().and_then(|v| v.as_uuid()).unwrap_or_default(),
+                        user_id: user_id.to_string(),
+                        target_type: row.columns[2]
+                            .as_ref()
+                            .and_then(|v| v.as_text().map(|s| s.to_string()))
+                            .unwrap_or_default(),
+                        target_id,
+                        interaction_type: row.columns[4]
+                            .as_ref()
+                            .and_then(|v| v.as_text().map(|s| s.to_string()))
+                            .unwrap_or_default(),
+                        content,
+                        created_at: Utc::now(), // Simplified
+                    });
+                }
+            }
+        }
+
+        Ok(interactions)
+    }
+
+    /// Delete all encrypted data for a user
+    #[instrument(skip(self))]
+    pub async fn delete_all_encrypted_user_data(&self, user_id: &str) -> CloudResult<()> {
+        // Delete all content
+        let query = format!(
+            "DELETE FROM {}.encrypted_content WHERE user_id = ? ALLOW FILTERING",
+            self.keyspace
+        );
+        self.client.session
+            .query(query, (user_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Delete all interactions
+        let query = format!(
+            "DELETE FROM {}.encrypted_interactions WHERE user_id = ? ALLOW FILTERING",
+            self.keyspace
+        );
+        self.client.session
+            .query(query, (user_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Delete encryption keys
+        let query = format!(
+            "DELETE FROM {}.user_encryption_keys WHERE user_id = ?",
+            self.keyspace
+        );
+        self.client.session
+            .query(query, (user_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Remove from cache
+        {
+            let mut cache = self.user_keys.write().await;
+            cache.remove(user_id);
+        }
+
+        info!("All encrypted data deleted for user: {}", user_id);
+        Ok(())
+    }
+
+    /// Rotate user encryption keys
+    #[instrument(skip(self))]
+    pub async fn rotate_user_key(&self, user_id: &str) -> CloudResult<()> {
+        // Get all user's encrypted content
+        let query = format!(
+            "SELECT id FROM {}.encrypted_content WHERE user_id = ? ALLOW FILTERING",
+            self.keyspace
+        );
+
+        let rows = self.client.session
+            .query(query, (user_id,))
+            .await
+            .map_err(|e| CloudError::QueryError(e))?
+            .rows;
+
+        let content_ids: Vec<Uuid> = if let Some(rows) = rows {
+            rows.into_iter()
+                .filter_map(|row| row.columns[0].as_ref().and_then(|v| v.as_uuid()))
+                .collect()
+        } else {
+            vec![]
+        };
+
+        // Create new key
+        let new_user_secret = format!("user-secret-{}-v2", user_id); // New key derivation
+        let new_manager = UserKeyManager::new(user_id.to_string(), &new_user_secret)?;
+
+        // Re-encrypt all content with new key
+        for content_id in content_ids {
+            // Get content with old key
+            if let Some(content) = self.get_encrypted_content(content_id, user_id).await? {
+                // Delete old encrypted version
+                self.delete_encrypted_content(content_id, user_id).await?;
+                // Store with new encryption
+                self.store_encrypted_content(&content).await?;
+            }
+        }
+
+        // Update key in database
+        let key_info = format!("key-for-{}-v2", user_id);
+        let encrypted_key = self.system_encryption.encrypt(key_info.as_bytes())?;
+
+        let query = format!(
+            "UPDATE {}.user_encryption_keys SET 
+                encrypted_key_material = ?, rotated_at = ?
+            WHERE user_id = ?",
+            self.keyspace
+        );
+
+        self.client.session
+            .query(
+                query,
+                (
+                    serde_json::to_string(&encrypted_key)?,
+                    Utc::now().timestamp_millis(),
+                    user_id,
+                ),
+            )
+            .await
+            .map_err(|e| CloudError::QueryError(e))?;
+
+        // Update cache
+        {
+            let mut cache = self.user_keys.write().await;
+            cache.insert(user_id.to_string(), Arc::new(new_manager));
+        }
+
+        info!("Encryption key rotated for user: {}", user_id);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn test_encrypted_storage() {
+        // This would require a test DataStax instance
+        // For now, this is a placeholder for actual tests
+    }
+}

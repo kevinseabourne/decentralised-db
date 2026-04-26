@@ -1,0 +1,16 @@
+[package]
+name = "jwst-storage-migration"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "jwst_storage_migration"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[dependencies.sea-orm-migration]
+version = "1.1.0"
+features = ["runtime-tokio-rustls", "sqlx-postgres"]

@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.launch.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "./dist",
+    "rootDir": "./client-sdk/src",
+    "verbatimModuleSyntax": false
+  },
+  "include": [
+    "client-sdk/src/**/*.ts"
+  ],
+  "exclude": [
+    "client-sdk/src/**/*.test.ts",
+    "client-sdk/src/**/*.spec.ts",
+    "client-sdk/src/**/*.append"
+  ]
+}

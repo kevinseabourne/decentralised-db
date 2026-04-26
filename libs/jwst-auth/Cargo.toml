@@ -1,0 +1,69 @@
+[package]
+name = "jwst-auth"
+version = "0.1.0"
+edition = "2021"
+authors = ["DecentralisedDB Contributors"]
+description = "Web3-style private authentication system for DecentralisedDB"
+license = "AGPL-3.0-only"
+
+[dependencies]
+# Core dependencies
+anyhow = "1.0"
+thiserror = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.35", features = ["full"] }
+async-trait = "0.1"
+tracing = "0.1"
+
+# Cryptography
+argon2 = "0.5"
+ed25519-dalek = { version = "2.1", features = ["serde", "rand_core"] }
+x25519-dalek = { version = "2.0", features = ["serde", "static_secrets"] }
+chacha20poly1305 = { version = "0.10", features = ["std"] }
+blake3 = "1.5"
+ring = "0.17"
+bip39 = { version = "2.0", features = ["rand"] }
+zeroize = { version = "1.7", features = ["derive"] }
+rand = "0.8"
+rand_core = "0.6"
+base64 = "0.22"
+base32 = "0.5"
+hex = "0.4"
+# TOTP support
+hmac = "0.12"
+sha1 = "0.10"
+
+# JWT and session management
+jsonwebtoken = "9.3.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.6", features = ["v4", "serde"] }
+whoami = "1.5"
+
+# Storage
+dirs = "5.0"
+toml = "0.8"
+urlencoding = "2.1"
+
+# Local Database (SQLite)
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate", "json"] }
+
+# Workspace dependencies for P2P sync
+jwst-core = { path = "../jwst-core" }
+jwst-codec = { path = "../jwst-codec" }
+
+# CLI support (optional)
+clap = { version = "4.4", features = ["derive"], optional = true }
+dialoguer = { version = "0.11", optional = true }
+console = { version = "0.15", optional = true }
+
+[dev-dependencies]
+criterion = "0.5"
+proptest = "1.4"
+tempfile = "3.8"
+mockall = "0.12"
+tracing-subscriber = "0.3"
+
+[features]
+default = []
+cli = ["clap", "dialoguer", "console"]

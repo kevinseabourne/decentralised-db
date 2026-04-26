@@ -1,0 +1,36 @@
+[package]
+name = "jwst-swift"
+version = "0.1.37"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+swift-bridge = "0.1.52"
+
+# ======= workspace dependencies =======
+chrono = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+nanoid = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+jwst-core = { workspace = true }
+jwst-logger = { workspace = true }
+jwst-rpc = { workspace = true }
+jwst-storage = { workspace = true, features = ["sqlite"] }
+
+[lib]
+name = "decentralised_db"
+crate-type = ["staticlib"]
+
+[build-dependencies]
+swift-bridge-build = "0.1.52"
+
+[dev-dependencies]
+reqwest = { workspace = true, default-features = false, features = [
+  "json",
+  "rustls-tls",
+] }
+regex = "1.7.1"
